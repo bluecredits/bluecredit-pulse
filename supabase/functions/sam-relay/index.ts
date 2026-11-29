@@ -22,7 +22,8 @@ Deno.serve(async (req) => {
       headers: { "content-type": r.headers.get("content-type") ?? "application/json" },
     });
   } catch (e) {
-    return Response.json({ error: `SAM.gov did not answer the relay: ${e instanceof Error ? e.message : e}` }, { status: 504 });
+    console.error("[sam-relay]", e instanceof Error ? e.message : e);
+    return Response.json({ error: "SAM.gov did not answer in time. Try again in a few minutes." }, { status: 504 });
   } finally {
     clearTimeout(timer);
   }

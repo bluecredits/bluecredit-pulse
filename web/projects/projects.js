@@ -418,9 +418,8 @@ function printUpdate(p, u, r) {
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.name)} status ${u.period_end}</title><style>body{font:14px/1.5 Georgia,serif;max-width:7in;margin:.6in auto;color:#111}h1{font-size:20px;margin:0}h2{font-size:15px;margin:18px 0 4px}.m{color:#555}pre{white-space:pre-wrap;font:inherit}</style></head><body>
     <h1>${esc(p.name)}: status report</h1><p class="m">${esc(S.workspace.name)} · ${esc(p.client || "")} · week ending ${esc(new Date(u.period_end + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }))} · health: <b>${esc(u.health)}</b></p>
     <p class="m">Tasks ${r.tasks_done}/${r.tasks} done · milestones ${r.milestones_done}/${r.milestones}${r.next_milestone ? " · next: " + esc(r.next_milestone.name) : ""}</p>
-    <h2>Summary</h2><p>${esc(u.summary || "")}</p>${u.done ? `<h2>Done</h2><pre>${esc(u.done)}</pre>` : ""}${u.next ? `<h2>Next</h2><pre>${esc(u.next)}</pre>` : ""}${u.blockers ? `<h2>Blockers and asks</h2><pre>${esc(u.blockers)}</pre>` : ""}
-    <script>setTimeout(()=>print(),300)<\/script></body></html>`);
-  w.document.close();
+    <h2>Summary</h2><p>${esc(u.summary || "")}</p>${u.done ? `<h2>Done</h2><pre>${esc(u.done)}</pre>` : ""}${u.next ? `<h2>Next</h2><pre>${esc(u.next)}</pre>` : ""}${u.blockers ? `<h2>Blockers and asks</h2><pre>${esc(u.blockers)}</pre>` : ""}</body></html>`);
+  w.document.close(); printWin(w);
 }
 
 /* ---------------- edit and close out */

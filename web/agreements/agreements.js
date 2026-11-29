@@ -305,7 +305,7 @@ function showLinks(a, links) {
   $("#drawerTitle").textContent = `${ref(a)}: signing links`;
   $("#drawerBody").innerHTML = `<div class="notice-bar ok">${icon("check")}<div>Locked and ready. Send each person their link. Links are shown only now; you can make a new one later if needed.</div></div>
     ${links.map((l, i) => `<div class="link-card"><div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span></div>
-      <input readonly value="${esc(signUrl(l.token))}" aria-label="Signing link" onclick="this.select()">
+      <input readonly value="${esc(signUrl(l.token))}" aria-label="Signing link" data-select>
       <div class="actions-row">${l.email === S.user.email ? `<a class="btn small primary" href="${esc(signUrl(l.token))}" target="_blank" rel="noopener">Sign now</a>` : ""}
         <button class="btn small" data-copy="${i}">Copy link</button><a class="btn small" href="${mailFor(a, l)}">${icon("send")}Email it</a></div></div>`).join("")}
     <div class="actions-row" style="margin-top:14px"><a class="btn" href="#/view/${a.id}">Done</a></div>`;
@@ -390,6 +390,7 @@ function executedHtml(a, signers, withCert) {
   const vars = A.agreementVars(tpl, a.fields || {});
   let html = a.body_html || "";
   if (signers.some((s) => s.status === "Signed")) html = html.replace(/<!--sigs-->[\s\S]*?<!--\/sigs-->/, A.signatureBlocks(tpl, vars, signers));
+  html = safeHtml(html);   // the stored text is shown cleaned: it can come from any staff member
   if (!withCert || !a.executed_at) return html;
   return html + `<div class="agr-cert"><h2>Certificate of completion</h2>
     <p>${esc(a.title)} · ${ref(a)} · ${esc(S.workspace?.name || "")}</p>
@@ -403,8 +404,8 @@ function printCopy(a, signers) {
   if (!w) { toast("Allow pop-ups to download the copy"); return; }
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ref(a) + " " + a.title)}</title><link rel="stylesheet" href="${SITE()}style.css">
     <style>body{background:#fff;margin:0} .agr-doc{box-shadow:none;border:0;max-width:7.5in;margin:0 auto;padding:.6in .5in} @media print{.agr-doc{padding:0}}</style></head>
-    <body><div class="agr-doc">${executedHtml(a, signers, true)}</div><script>setTimeout(()=>print(),400)<\/script></body></html>`);
-  w.document.close();
+    <body><div class="agr-doc">${executedHtml(a, signers, true)}</div></body></html>`);
+  w.document.close(); printWin(w);
 }
 // the signature pad lives in sigpad.js (shared with the public signing page)
 function memberSign(a, me) {

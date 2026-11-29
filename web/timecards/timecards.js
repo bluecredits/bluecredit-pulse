@@ -320,7 +320,7 @@ async function editProject(p) {
     <label>Status<select name="status">${["Active", "Paused", "Closed"].map((s) => `<option ${s === (p?.status || "Active") ? "selected" : ""}>${s}</option>`).join("")}</select></label>
     <label>Billable rate per hour (USD)<input name="rate" type="number" min="0" step="0.01" value="${p?.rate ?? ""}"></label>
     <label>Budget (hours)<input name="budget_hours" type="number" min="0" step="0.5" value="${p?.budget_hours ?? ""}"></label>
-    <label>Approver <small class="muted">(besides admins)</small><select name="approver_id"><option value="">Admins only</option>${active.filter((m) => isStaffRole(m.role)).map((m) => `<option value="${m.id}" ${m.id === p?.approver_id ? "selected" : ""}>${esc(m.display_name)}</option>`).join("")}</select></label>
+    <label ${isAdmin() ? "" : "hidden"}>Approver <small class="muted">(besides admins)</small><select name="approver_id" ${isAdmin() ? "" : "disabled"}><option value="">Admins only</option>${active.filter((m) => isStaffRole(m.role)).map((m) => `<option value="${m.id}" ${m.id === p?.approver_id ? "selected" : ""}>${esc(m.display_name)}</option>`).join("")}</select></label>
     <label class="check"><input type="checkbox" name="billable" ${p?.billable !== false ? "checked" : ""}> Billable</label>
     <label class="check" style="grid-column:1/-1"><input type="checkbox" name="limited" ${p?.limited ? "checked" : ""}> Only the people below can log time (otherwise all staff can, plus anyone below)</label>
     <fieldset class="people-pick" style="grid-column:1/-1"><legend>People on this project <small class="muted">rate overrides the project rate</small></legend>
@@ -333,7 +333,7 @@ async function editProject(p) {
     e.preventDefault(); const f = new FormData(e.target);
     const row = { name: f.get("name").trim(), client: f.get("client").trim() || null, code: f.get("code").trim() || null, status: f.get("status"),
       rate: f.get("rate") === "" ? null : +f.get("rate"), budget_hours: f.get("budget_hours") === "" ? null : +f.get("budget_hours"),
-      approver_id: f.get("approver_id") || null, billable: !!f.get("billable"), limited: !!f.get("limited"), notes: f.get("notes").trim() || null };
+      ...(isAdmin() ? { approver_id: f.get("approver_id") || null } : {}), billable: !!f.get("billable"), limited: !!f.get("limited"), notes: f.get("notes").trim() || null };
     try {
       const saved = p ? must(await sb.from("projects").update(row).eq("id", p.id).select("*").single()) : must(await sb.from("projects").insert(row).select("*").single());
       const want = $$("[data-pp]").filter((c) => c.checked).map((c) => ({ project_id: saved.id, user_id: c.dataset.pp, rate: $(`[data-pprate="${c.dataset.pp}"]`).value === "" ? null : +$(`[data-pprate="${c.dataset.pp}"]`).value }));
@@ -521,7 +521,7 @@ function itemForm(r, it, set, done) {
     <label class="check exp-bill"><input type="checkbox" name="billable" ${it?.billable ? "checked" : ""}> Billable to the client</label>
     <div style="grid-column:1/-1" class="exp-rc"><span class="muted small">Receipt</span>
       ${it?.receipt_id ? `<p class="small">A receipt is attached. <button class="link" type="button" id="rcView">View</button> · <button class="link" type="button" id="rcDrop">Remove</button></p>` : ""}
-      <input type="file" name="receipt" accept="image/*,.pdf" capture="environment"><small class="muted">Photo or PDF, up to 10 MB. Needed for ${usd(set.receipt_over)} or more.</small></div>
+      <input type="file" name="receipt" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,application/pdf,.pdf,.heic" capture="environment"><small class="muted">Photo or PDF, up to 10 MB. Needed for ${usd(set.receipt_over)} or more.</small></div>
     <div class="actions-row" style="grid-column:1/-1"><button class="btn primary">${it ? "Save" : "Add expense"}</button>${it ? `<button class="btn danger" type="button" id="itDel">Delete</button>` : ""}
       ${!it ? `<button class="btn" type="submit" data-another>Add and start another</button>` : ""}</div></form>`;
   openDrawer();
@@ -538,13 +538,16 @@ function itemForm(r, it, set, done) {
   f.addEventListener("submit", async (e) => {
     e.preventDefault(); const again = e.submitter?.hasAttribute("data-another"), d = new FormData(f), file = f.receipt.files[0];
     if (file && file.size > 10 * 1024 * 1024) { toast("That receipt is over 10 MB."); return; }
+    const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif", "application/pdf"];
+    const rcType = file ? (file.type || (/\.heic$/i.test(file.name) ? "image/heic" : /\.pdf$/i.test(file.name) ? "application/pdf" : "")) : "";
+    if (file && !RECEIPT_TYPES.includes(rcType)) { toast("Receipts must be a photo (JPEG, PNG, HEIC) or a PDF."); return; }
     const row = { report_id: r.id, spent_on: d.get("spent_on"), category: d.get("category"), merchant: d.get("merchant").trim() || null, description: d.get("description").trim() || null,
       amount: d.get("category") === "Mileage" ? 0 : +d.get("amount") || 0, miles: d.get("category") === "Mileage" ? +d.get("miles") || 0 : null,
       project_id: d.get("project_id") ? +d.get("project_id") : null, billable: !!d.get("billable") };
     try {
       if (file) {
         const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = () => rej(new Error("Couldn't read that file.")); fr.readAsDataURL(file); });
-        row.receipt_id = must(await sb.from("expense_receipts").insert({ name: file.name, mime: file.type || "application/octet-stream", size: file.size, data_b64: b64 }).select("id").single()).id;
+        row.receipt_id = must(await sb.from("expense_receipts").insert({ name: file.name, mime: rcType, size: file.size, data_b64: b64 }).select("id").single()).id;
       } else if (dropRc) row.receipt_id = null;
       if (it) must(await sb.from("expense_items").update(row).eq("id", it.id)); else must(await sb.from("expense_items").insert(row));
       toast(it ? "Saved" : "Expense added");
@@ -553,12 +556,25 @@ function itemForm(r, it, set, done) {
   });
   $("#itDel")?.addEventListener("click", async () => { try { must(await sb.from("expense_items").delete().eq("id", it.id)); toast("Deleted"); closeDrawer(); done(); } catch (err) { toast(err.message); } });
 }
+function sniffFile(u8) {
+  const b = (i) => u8[i], str = (i, n) => String.fromCharCode(...u8.slice(i, i + n));
+  if (str(0, 5) === "%PDF-") return "application/pdf";
+  if (b(0) === 0x89 && str(1, 3) === "PNG") return "image/png";
+  if (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) return "image/jpeg";
+  if (str(0, 4) === "GIF8") return "image/gif";
+  if (str(0, 4) === "RIFF" && str(8, 4) === "WEBP") return "image/webp";
+  return null;
+}
 async function openReceipt(id) {
   try {
     const f = must(await sb.from("expense_receipts").select("name, mime, data_b64").eq("id", id).single());
     const bin = atob(f.data_b64), u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([u8], { type: f.mime || "application/octet-stream" }));
-    const w = window.open(url, "_blank"); if (!w) { const a = document.createElement("a"); a.href = url; a.download = f.name; a.click(); }
+    // open only real PDFs and images, judged by their first bytes (never by the stored type, which the
+    // uploader controls); anything else downloads, so a file can't run as a page inside Pulse
+    const kind = sniffFile(u8);
+    const url = URL.createObjectURL(new Blob([u8], { type: kind || "application/octet-stream" }));
+    const w = kind ? window.open(url, "_blank") : null;
+    if (!w) { const a = document.createElement("a"); a.href = url; a.download = f.name || "receipt"; a.click(); }
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) { toast(e.message); }
 }

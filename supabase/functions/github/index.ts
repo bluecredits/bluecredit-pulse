@@ -5,7 +5,7 @@
 //      read-only GET requests to the GitHub API for an installation. Only issue, milestone and repository-list paths are allowed.
 //   3. Webhook: GitHub tells us when issues, milestones or labels change; we ask the database to sync the linked projects now.
 // Deploy with "Verify JWT" off (GitHub and the database timer don't carry a Supabase sign-in). Secrets: see deploy/GITHUB_APP.md.
-import { type Deps, HttpError } from "../_shared/pulse.ts";
+import { type Deps, HttpError, publicError } from "../_shared/pulse.ts";
 
 const API = "https://api.github.com";
 const PATHS = /^\/(repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(issues|milestones)|installation\/repositories)(\?[A-Za-z0-9_.=&%:,+-]*)?$/;
@@ -20,8 +20,8 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     if (req.method === "POST" && req.headers.get("x-github-event")) return await webhook(req, d);
     return new Response("Pulse for GitHub is running.", { status: 200 });
   } catch (e) {
-    const status = e instanceof HttpError ? e.status : 500;
-    return Response.json({ message: e instanceof Error ? e.message : String(e) }, { status });
+    const { status, message } = publicError(e, "github");
+    return Response.json({ message }, { status });
   }
 }
 

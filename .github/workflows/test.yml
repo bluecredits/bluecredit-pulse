@@ -1,8 +1,9 @@
 name: Tests
 on:
   push:
-    paths: ["supabase/functions/**", "web/**", ".github/workflows/test.yml"]
+    paths: ["supabase/**", "web/**", "scripts/**", ".github/workflows/test.yml"]
   pull_request:
+  workflow_call:
 jobs:
   functions:
     runs-on: ubuntu-latest
@@ -10,6 +11,34 @@ jobs:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
         with: { deno-version: v2.x }
-      - run: deno check supabase/functions/calendar/index.ts supabase/functions/chief/index.ts
+      - name: Type-check every edge function
+        run: for f in supabase/functions/*/index.ts; do deno check "$f"; done
       - run: deno test --no-check -A supabase/functions/
-      - run: for f in web/*.js web/*/*.js; do node --check "$f"; done
+      - name: Check JavaScript parses
+        run: for f in web/*.js web/*/*.js; do node --check "$f"; done
+      - name: Check every page keeps its security policy and local scripts
+        run: node scripts/check-pages.mjs
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load the schema twice (it must be safe to re-run) and run the tests
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -c "create database pulse"
+          psql -d pulse -v ON_ERROR_STOP=1 -q -f supabase/tests/bootstrap.sql
+          psql -d pulse -v ON_ERROR_STOP=1 -q -f supabase/schema.sql > /dev/null
+          psql -d pulse -v ON_ERROR_STOP=1 -q -f supabase/schema.sql > /dev/null
+          psql -d pulse -v ON_ERROR_STOP=1 -f supabase/tests/review_fixes_test.sql | tail -1
+      - name: Check no SQL function name is defined with two different argument lists by accident
+        run: python3 scripts/check-overloads.py supabase/schema.sql

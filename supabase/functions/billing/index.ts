@@ -10,7 +10,7 @@
 // Deploy with "Verify JWT" off: PayPal's webhook carries no user token (it is checked with PayPal's verify-webhook-signature API).
 // PayPal needs a billing plan per price: they're created on first use (product "Pulse", one plan per plan × cycle) and remembered
 // in the paypal_plans table, separately for sandbox and live.
-import { caller, CORS, Deps, HttpError, json, need, rest } from "../_shared/pulse.ts";
+import { caller, CORS, Deps, HttpError, json, publicError, need, rest } from "../_shared/pulse.ts";
 
 export const PRICES: Record<string, number> = { starter: 3, pro: 6, enterprise: 10 };   // US dollars per user per month; yearly = 10 months
 const NAMES: Record<string, string> = { starter: "Pulse Starter", pro: "Pulse Pro", enterprise: "Pulse Enterprise" };
@@ -40,8 +40,8 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     if (body.action === "manage") return json({ url: live(d) ? "https://www.paypal.com/myaccount/autopay/" : "https://www.sandbox.paypal.com/myaccount/autopay/" });
     throw new HttpError(400, "Unknown action.");
   } catch (e) {
-    const status = e instanceof HttpError ? e.status : 500;
-    return json({ error: e instanceof Error ? e.message : String(e) }, status);
+    const { status, message } = publicError(e, "billing");
+    return json({ error: message }, status);
   }
 }
 

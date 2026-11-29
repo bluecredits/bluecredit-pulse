@@ -279,7 +279,7 @@ async function openCand(id) {
   $$("[data-int-cancel]").forEach((b) => b.addEventListener("click", async () => { if (!confirm("Cancel this interview?")) return; try { must(await sb.from("hire_interviews").update({ status: "Cancelled" }).eq("id", +b.dataset.intCancel)); openCand(id); } catch (e) { toast(e.message); } }));
   $$("[data-dl]").forEach((b) => b.addEventListener("click", async () => {
     try { const f = must(await sb.from("hire_files").select("name, mime, data_b64").eq("id", +b.dataset.dl).single());
-      const a = document.createElement("a"); a.href = `data:${f.mime || "application/octet-stream"};base64,${f.data_b64}`; a.download = f.name; a.click(); } catch (e) { toast(e.message); }
+      const a = document.createElement("a"); a.href = `data:application/octet-stream;base64,${f.data_b64}`; a.download = f.name; a.click(); } catch (e) { toast(e.message); }
   }));
   $("#hFile")?.addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;

@@ -16,6 +16,29 @@ const ago = (ts) => { const m = Math.round((Date.now() - new Date(ts)) / 6e4); r
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
 const firstName = () => (S.profile?.display_name || "").split(" ")[0];
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+// HTML that came from the database (agreement text) is cleaned before it is shown: no scripts, event
+// handlers, forms or inline styles. DOMPurify is vendored in web/vendor; without it, show plain text.
+const SAFE_HTML = { FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "iframe", "object", "embed", "link", "meta", "base"], FORBID_ATTR: ["style"] };
+const safeHtml = (html) => window.DOMPurify ? window.DOMPurify.sanitize(String(html ?? ""), SAFE_HTML) : esc(html);
+// print a pop-up we wrote ourselves (the Content-Security-Policy blocks scripts inside it)
+function printWin(w) { setTimeout(() => { try { w.focus(); w.print(); } catch (_) { /* the reader can still print from the menu */ } }, 400); }
+// buttons rendered as HTML strings use data attributes instead of inline onclick (blocked by the CSP)
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-print]")) { e.preventDefault(); window.print(); }
+  const sel = e.target.closest("[data-select]"); if (sel && sel.select) sel.select();
+});
+// report unexpected browser errors so problems on public pages (sign, apply, careers) are seen, not just guessed
+const reportedErrors = new Set();
+function reportClientError(message, where) {
+  try {
+    const key = String(message).slice(0, 200) + "|" + where;
+    if (!sb || reportedErrors.has(key) || reportedErrors.size > 20) return;
+    reportedErrors.add(key);
+    sb.rpc("client_error_log", { p_message: String(message).slice(0, 1000), p_where: String(where || "").slice(0, 300), p_page: location.pathname.slice(0, 200), p_agent: navigator.userAgent.slice(0, 300) }).then(() => {}, () => {});
+  } catch (_) { /* never let error reporting cause errors */ }
+}
+window.addEventListener("error", (e) => reportClientError(e.message, `${(e.filename || "").split("/").pop()}:${e.lineno || ""}`));
+window.addEventListener("unhandledrejection", (e) => reportClientError(e.reason?.message || e.reason, "promise"));
 
 const sb = CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase
   ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
@@ -294,7 +317,8 @@ function dueCell(iso, active = true) {
   return `<span class="${cls}" title="${iso}">${short(iso)}${hint}</span>`;
 }
 function downloadCsv(name, cols, rows) {
-  const q = (v) => { v = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  // a cell that starts with = + - @ would run as a formula in Excel, so it gets a leading apostrophe (numbers are left alone)
+  const q = (v) => { v = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); if (/^[=+\-@\t\r]/.test(v) && !/^-?\d[\d,]*(\.\d+)?$/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const text = [cols.join(","), ...rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\r\n");
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv" })), download: name });
   document.body.appendChild(a); a.click(); a.remove();

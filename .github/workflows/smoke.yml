@@ -1,0 +1,26 @@
+name: Live checks
+# Every 6 hours: the live site and database answer, and the public signing page still works.
+on:
+  schedule: [{ cron: "23 */6 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    env:
+      SITE: https://bluecredits.github.io/bluecredit-pulse
+      SUPABASE_URL: https://dtnohwaxnnwqplmdtdeq.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pages load
+        run: |
+          for p in "" sign/ timecards/ agreements/ finance/ projects/; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/$p"); echo "$p $code"; test "$code" = 200
+          done
+          curl -sf "$SITE/sign/" | grep -q 'Content-Security-Policy'
+      - name: Signing RPC answers (a made-up link must be refused, not crash)
+        run: |
+          KEY=$(grep -oE 'sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' web/config.js | head -1)
+          out=$(curl -s "$SUPABASE_URL/rest/v1/rpc/sign_view" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{"p_token":"smoke-test-not-a-real-link"}')
+          echo "$out"; echo "$out" | grep -qi "isn't valid\|isn.t valid\|not valid\|expired"

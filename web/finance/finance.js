@@ -35,6 +35,12 @@ const ymEnd = (m) => { const [y, mo] = m.split("-").map(Number); return new Date
 const ymLabel = (m, long) => { const [y, mo] = m.split("-").map(Number); return `${(long ? MONTHS_LONG : MONTHS)[mo - 1]} ${long ? y : String(y).slice(2)}`; };
 const thisMonth = () => ym(today());
 const safe = async (q) => { try { return must(await q) || []; } catch { return []; } };
+// Supabase returns at most 1000 rows per request; money screens page through all of them instead of stopping short
+async function fetchAll(build, cap = 100000) {
+  const out = [];
+  for (let i = 0; i < cap; i += 1000) { const r = must(await build().range(i, i + 999)) || []; out.push(...r); if (r.length < 1000) break; }
+  return out;
+}
 
 /* ---------------------------------------------------------------- settings (workspaces.config.finance) */
 const cfg = () => ({ fy_start: 1, basis: "cash", opening_cash: 0, opening_date: null, ...(S.workspace?.config?.finance || {}) });
@@ -144,7 +150,7 @@ async function Overview() {
   const ytd = months.filter((m) => m <= now);
   const R = await report(from, to, c.basis), P = pnlRows(R, months, "actual"), B = pnlRows(R, months, "budget");
   const t = (o, ms = ytd) => ms.reduce((s, m) => s + (o[m] || 0), 0);
-  const inv = await safe(sb.from("inv_invoices").select("*").eq("status", "Sent"));
+  const inv = await fetchAll(() => sb.from("inv_invoices").select("*").eq("status", "Sent").order("id"));
   const ar = (inv || []).reduce((s, i) => s + invTotal(i), 0), late = (inv || []).filter((i) => i.due_date && i.due_date < today());
   const cash = await cashNow();
   const hasBudget = Object.keys(R.budget).length > 0;
@@ -224,7 +230,7 @@ async function Pnl(param) {
     ${head("Income statement", `${esc(fyLong(y))} · ${basisNote(c.basis)}`, `${yearNav("pnl", y)}`)}
     <div class="filters no-print"><div class="tabs" role="tablist">${[["actual", "Actual"], ["budget", "Budget"], ["compare", "Actual vs. budget"]].map(([k, l]) => `<button role="tab" aria-selected="${view === k}" data-view="${k}">${l}</button>`).join("")}</div>
       <label class="check"><input type="checkbox" id="hideZero" ${hide ? "checked" : ""}> Hide empty lines</label>
-      <span class="spacer"></span><button class="btn small" id="csv">Download CSV</button><button class="btn small" onclick="print()">Print or save as PDF</button></div>
+      <span class="spacer"></span><button class="btn small" id="csv">Download CSV</button><button class="btn small" data-print>Print or save as PDF</button></div>
     ${view !== "actual" && !hasBudget ? `<div class="notice-bar">${icon("alert")}<div>No budget for ${esc(fyLabel(y))} yet. <a href="#/budget/${y}">Plan it in Budget</a> or import a financial model there.</div></div>` : ""}
     <section class="panel fin-panel"><div class="print-only"><h2>${esc(S.workspace?.name || "")} · Income statement · ${esc(fyLabel(y))}</h2><p>${basisNote(c.basis)} ${view === "budget" ? "Budget." : view === "compare" ? "Actual vs. budget." : "Actual."}</p></div>
       <div class="table-wrap">${table}</div></section>
@@ -259,7 +265,7 @@ async function drill(aid, m, R) {
   const a = acct(aid), s = R.src[aid]?.[m] || {}, c = cfg();
   const names = { invoice: "Invoices", cost: "Project costs", expense: "Expense reports", entry: "Transactions entered or imported" };
   const links = { invoice: "../agreements/#/invoices", cost: "../projects/", expense: "../timecards/#/expenses/all", entry: `#/ledger?a=${aid}&m=${m}` };
-  const ent = s.entry ? must(await sb.from("fin_entries").select("*").eq("account_id", aid).gte("entry_date", m + "-01").lte("entry_date", ymEnd(m)).order("entry_date")) : [];
+  const ent = s.entry ? await fetchAll(() => sb.from("fin_entries").select("*").eq("account_id", aid).gte("entry_date", m + "-01").lte("entry_date", ymEnd(m)).order("entry_date").order("id")) : [];
   $("#drawerTitle").textContent = `${a?.name || "Account"} · ${ymLabel(m, true)}`;
   $("#drawerBody").innerHTML = `<p class="muted">${esc(a?.section || "")} · ${basisNote(c.basis)}</p>
     <table class="mini"><tbody>${Object.entries(s).map(([k, x]) => `<tr><td><a href="${links[k]}">${names[k]}</a> <small class="muted">(${x.n})</small></td><td class="num">${usd(x.v, 2)}</td></tr>`).join("")}
@@ -295,7 +301,7 @@ async function Cash(param) {
   const acctRow = (a) => { const v = Object.fromEntries(months.map((m) => [m, val(a, m)])); return months.some((m) => v[m]) ? row(esc(a.name), v, "acct") : ""; };
   $("#main").innerHTML = `
     ${head("Cash flow", `${esc(fyLong(y))} · actual cash in and out to date, then your budget as the forecast`, yearNav("cash", y))}
-    <div class="filters no-print"><span class="legend"><i class="lg act"></i>Actual <i class="lg fc"></i>Forecast from the budget</span><span class="spacer"></span><button class="btn small" id="csv">Download CSV</button><button class="btn small" onclick="print()">Print or save as PDF</button></div>
+    <div class="filters no-print"><span class="legend"><i class="lg act"></i>Actual <i class="lg fc"></i>Forecast from the budget</span><span class="spacer"></span><button class="btn small" id="csv">Download CSV</button><button class="btn small" data-print>Print or save as PDF</button></div>
     ${note ? `<div class="notice-bar">${icon("alert")}<div>${note} <a href="#/settings">Set opening cash</a></div></div>` : ""}
     ${end[minM] < 0 ? `<div class="notice-bar alert">${icon("alert")}<div><b>Cash goes below zero in ${ymLabel(minM, true)}</b> (${usd(end[minM])}). Plan funding, collect sooner or trim costs before then.</div></div>` : ""}
     <section class="panel fin-panel"><div class="print-only"><h2>${esc(S.workspace?.name || "")} · Cash flow · ${esc(fyLabel(y))}</h2></div><div class="table-wrap"><table class="fin-table">
@@ -333,7 +339,7 @@ async function Balance(param) {
   const assets = cash + ar, liab = Math.max(0, loans) + reimb, capital = (+c.opening_cash || 0) + invest - draws, re = assets - liab - capital;
   const line = (l, v, cls = "") => `<tr class="${cls}"><td>${l}</td><td class="num">${usd(v, 2)}</td></tr>`;
   $("#main").innerHTML = `
-    ${head("Balance sheet", `As of ${short(asof)} · from what Pulse records`, `<label class="inline">As of <input type="date" id="asof" value="${asof}"></label><button class="btn small" onclick="print()">Print or save as PDF</button>`)}
+    ${head("Balance sheet", `As of ${short(asof)} · from what Pulse records`, `<label class="inline">As of <input type="date" id="asof" value="${asof}"></label><button class="btn small" data-print>Print or save as PDF</button>`)}
     ${!c.opening_date ? `<div class="notice-bar">${icon("alert")}<div><b>Set your opening cash</b> in <a href="#/settings">Settings</a> (for example, your bank balance on the first day you track in Pulse).</div></div>` : ""}
     <div class="fin-bs">
       <section class="panel"><h2>Assets</h2><table class="mini"><tbody>
@@ -372,7 +378,7 @@ async function Projects(param) {
 async function Receivables(param) {
   await ensureSetup();
   const all = param === "all";
-  const inv = must(await sb.from("inv_invoices").select("*").neq("status", "Void").order("issue_date", { ascending: false }));
+  const inv = await fetchAll(() => sb.from("inv_invoices").select("*").neq("status", "Void").order("issue_date", { ascending: false }).order("id"));
   const accts = F.accounts.length ? F.accounts : (await report(today(), today(), "cash")).accounts;
   const revAccts = accts.filter((a) => a.section === "Revenue" || a.section === "Other income");
   const open = inv.filter((i) => i.status === "Sent");
@@ -752,10 +758,9 @@ async function Ledger() {
   const q = new URLSearchParams(location.hash.split("?")[1] || ""), y = yearParam(q.get("y"), fyOf(today()));
   const range = q.get("m") ? { from: q.get("m") + "-01", to: ymEnd(q.get("m")) } : fyRange(y);
   if (!F.accounts.length) await report(today(), today(), "cash");
-  let qry = sb.from("fin_entries").select("*").gte("entry_date", range.from).lte("entry_date", range.to).order("entry_date", { ascending: false }).limit(2000);
-  if (q.get("a")) qry = qry.eq("account_id", +q.get("a"));
-  const rows = must(await qry);
-  const batches = (await safe(sb.from("fin_entries").select("batch, amount, created_at").order("created_at", { ascending: false }).limit(20000))).filter((b) => b.batch);
+  const rows = await fetchAll(() => { let qry = sb.from("fin_entries").select("*").gte("entry_date", range.from).lte("entry_date", range.to).order("entry_date", { ascending: false }).order("id", { ascending: false });
+    return q.get("a") ? qry.eq("account_id", +q.get("a")) : qry; });
+  const batches = await fetchAll(() => sb.from("fin_entries").select("batch, amount, created_at").not("batch", "is", null).order("created_at", { ascending: false }).order("id"));
   const bsum = {}; batches.forEach((b) => { const x = (bsum[b.batch] ||= { n: 0, v: 0 }); x.n++; x.v += +b.amount; });   // newest import first
   const projects = must(await sb.from("projects").select("id, name").order("name"));
   F.projects = projects;
@@ -868,7 +873,7 @@ async function Taxes(param) {
   const due1099 = (() => { let d = new Date(y + 1, 0, 31); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); return d.toLocaleDateString("en-CA"); })();
   const ln = (k, label, v, cls = "") => `<tr class="${cls}"><td class="ln">${k}</td><td>${label}${byLine[k] ? `<small>${byLine[k].map((x) => `${esc(x.a.name)} ${usd(x.t)}${x.a.sys === "op_meals" ? " (50% counted)" : ""}`).join(" · ")}</small>` : ""}</td><td class="num">${usd(v, 2)}</td></tr>`;
   $("#main").innerHTML = `
-    ${head(`Taxes · ${y}`, `Calendar year ${y} from Pulse's books (${c.basis} basis). A starting point for your CPA, not a filed return.`, `<div class="actions-row week-nav"><a class="btn small" href="#/taxes/${y - 1}">${icon("chevron-left")}</a><b class="week-label">${y}</b><a class="btn small" href="#/taxes/${y + 1}">${icon("chevron-right")}</a></div><button class="btn primary" id="pkg">Download year-end package (.xlsx)</button><button class="btn" onclick="print()">Print</button>`)}
+    ${head(`Taxes · ${y}`, `Calendar year ${y} from Pulse's books (${c.basis} basis). A starting point for your CPA, not a filed return.`, `<div class="actions-row week-nav"><a class="btn small" href="#/taxes/${y - 1}">${icon("chevron-left")}</a><b class="week-label">${y}</b><a class="btn small" href="#/taxes/${y + 1}">${icon("chevron-right")}</a></div><button class="btn primary" id="pkg">Download year-end package (.xlsx)</button><button class="btn" data-print>Print</button>`)}
     <div class="kpis">${kpi("Total income (line 11)", usd(income))}${kpi("Deductions (line 27)", usd(deductions))}${kpi("Taxable income (line 28)", usd(taxable), "before any loss carryover", taxable < 0 ? "neg" : "")}${kpi("Federal tax at 21%", usd(est), "estimate; your CPA decides")}</div>
     <div class="fin-tax">
       <section class="panel"><div class="panel-head"><h2>Form 1120 lines from your books</h2></div><table class="mini tax"><tbody>
@@ -897,13 +902,13 @@ async function Taxes(param) {
 async function taxPackage(y, R, months, L, byLine, income, deductions, taxable, t99) {
   const c = cfg(), name = S.workspace?.name || "Company";
   const P = pnlRows(R, months, "actual");
-  const inv = must(await sb.from("inv_invoices").select("*").neq("status", "Void").gte("issue_date", `${y - 1}-01-01`).lte("issue_date", `${y}-12-31`));
-  const ent = must(await sb.from("fin_entries").select("*").gte("entry_date", `${y}-01-01`).lte("entry_date", `${y}-12-31`).order("entry_date"));
-  const reps = await safe(sb.from("expense_reports").select("id, status, paid_at").in("status", ["Approved", "Paid"]));
-  const exp = (await safe(sb.from("expense_items").select("*").gte("spent_on", `${y}-01-01`).lte("spent_on", `${y}-12-31`).order("spent_on")))
+  const inv = await fetchAll(() => sb.from("inv_invoices").select("*").neq("status", "Void").gte("issue_date", `${y - 1}-01-01`).lte("issue_date", `${y}-12-31`).order("id"));
+  const ent = await fetchAll(() => sb.from("fin_entries").select("*").gte("entry_date", `${y}-01-01`).lte("entry_date", `${y}-12-31`).order("entry_date").order("id"));
+  const reps = await fetchAll(() => sb.from("expense_reports").select("id, status, paid_at").in("status", ["Approved", "Paid"]).order("id"));
+  const exp = (await fetchAll(() => sb.from("expense_items").select("*").gte("spent_on", `${y}-01-01`).lte("spent_on", `${y}-12-31`).order("spent_on").order("id")))
     .map((x) => ({ ...x, expense_reports: reps.find((r) => r.id === x.report_id) })).filter((x) => x.expense_reports);
-  const projs = await safe(sb.from("projects").select("id, name"));
-  const costs = (await safe(sb.from("project_costs").select("*").is("expense_item_id", null).gte("cost_date", `${y}-01-01`).lte("cost_date", `${y}-12-31`).order("cost_date")))
+  const projs = await fetchAll(() => sb.from("projects").select("id, name").order("id"));
+  const costs = (await fetchAll(() => sb.from("project_costs").select("*").is("expense_item_id", null).gte("cost_date", `${y}-01-01`).lte("cost_date", `${y}-12-31`).order("cost_date").order("id")))
     .map((x) => ({ ...x, projects: projs.find((p) => p.id === x.project_id) }));
   const sheets = [];
   sheets.push({ name: "Summary", rows: [[`${name} — year-end package for ${y}`], [`Prepared in Pulse on ${today()}. ${c.basis === "accrual" ? "Accrual" : "Cash"} basis, calendar year. Management figures for your CPA; not a filed return.`], [],

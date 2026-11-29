@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8+V37OUEzWf3m30FSzny918OaC+s2GjJW5XQtv0nXCU=' 'sha256-HxCzFJNB0pZ9mOAgosGhCteZaY5cGNDT8NlAg9M5VI4=' 'sha256-JxLvTBYeIT9jC7IZp14K6ghe0ZTGrvTIUF3P05B4ZRs=' 'sha256-MSZ6ad0GticlF1/TiRClwMIBA1HXYRavBB2QHtNZhfk=' 'sha256-QoImCXtBOH1uhFQamisxu8D6lajzE1Xt3WNjpr+nvpo=' 'sha256-TG9VxEBWUilGUypedpSOASt5w0CtddcfradEWd13Jl8=' 'sha256-VK86RE7ZXY2B1QaPXZ9JjcZFW4V8Ba/fDKE7LH+lQv8=' 'sha256-feZPhSLN1mEt9C30xWaqSdtCIoCxE5kcfeJwSWXUXdI=' 'sha256-sYPbpUqby4Q9ZP8exa37xjxT6/aX6mvKxLARKXzY1/o='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://dtnohwaxnnwqplmdtdeq.supabase.co wss://dtnohwaxnnwqplmdtdeq.supabase.co https://pulse.bluecredits.org; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Scheduler · Pulse</title>
@@ -56,7 +57,7 @@
   </section>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../vendor/supabase-js-2.118.0.js"></script>
 <script src="../config.js?v=20261114ze"></script>
 <script src="../core.js?v=20261114ze"></script>
 <script src="./scheduler.js?v=20261114ze"></script>

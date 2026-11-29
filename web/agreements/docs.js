@@ -68,7 +68,7 @@ async function PolicyView(id) {
   $("#main").innerHTML = `
     <p class="crumbs"><a href="#/policies">Policies</a> › ${esc(p.title)}</p>
     <div class="page-head"><div><h1>${esc(p.title)}</h1><p class="muted">${esc(p.category)} · v${p.version} · ${p.status}${p.effective_date ? " · effective " + fmtD(p.effective_date) : ""}${p.owner_title ? " · owner: " + esc(p.owner_title) : ""} · applies to ${esc(p.audience.toLowerCase())}</p></div>
-      ${isAdmin() ? `<div class="actions-row"><a class="btn" href="#/policy-edit/${p.id}">Edit</a>${p.status === "Published" ? `<button class="btn" id="polNew">Publish new version</button><button class="btn" id="polRetire">Retire</button>` : `<button class="btn primary" id="polPub">Publish</button>`}<button class="btn" onclick="window.print()">Print</button></div>` : `<div class="actions-row"><button class="btn" onclick="window.print()">Print</button></div>`}</div>
+      ${isAdmin() ? `<div class="actions-row"><a class="btn" href="#/policy-edit/${p.id}">Edit</a>${p.status === "Published" ? `<button class="btn" id="polNew">Publish new version</button><button class="btn" id="polRetire">Retire</button>` : `<button class="btn primary" id="polPub">Publish</button>`}<button class="btn" data-print>Print</button></div>` : `<div class="actions-row"><button class="btn" data-print>Print</button></div>`}</div>
     ${isAdmin() && st ? `<section class="panel no-print"><h2>Certified ${done.length} of ${st.people.length}</h2>
       ${waiting.length ? `<p class="muted">Waiting on: ${waiting.map((u) => esc(u.name)).join(", ")}. ${remindLink(p, waiting)}</p>` : `<p class="muted">Everyone it applies to has certified this version.</p>`}</section>` : ""}
     ${p.status === "Published" && p.requires_ack && m && !m.acked_at ? certifyBox([p]) : m?.acked_at ? `<p class="notice-bar ok no-print">${icon("check")}<span>You certified this version on ${short(m.acked_at)}.</span></p>` : ""}
@@ -137,8 +137,8 @@ const invCfg = () => ({ prefix: "INV-", terms_days: 30, payment: "", notes: "Tha
 const curSym = (c) => ({ USD: "$", EUR: "€", GBP: "£", CAD: "CA$", AUD: "A$" }[c] || (c ? c + " " : "$"));
 const fmtMoney = (n, c) => curSym(c) + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function invTotals(i) {
-  const sub = (i.items || []).reduce((s, x) => s + (+x.qty || 0) * (+x.rate || 0), 0), disc = +i.discount || 0, tax = (sub - disc) * (+i.tax_rate || 0) / 100;
-  return { sub, disc, tax, total: sub - disc + tax };
+  const sub = (i.items || []).reduce((s, x) => s + (+x.qty || 0) * (+x.rate || 0), 0), disc = Math.min(Math.max(+i.discount || 0, 0), Math.max(sub, 0)), tax = Math.max(sub - disc, 0) * (+i.tax_rate || 0) / 100;   // a discount can't take an invoice below zero
+  return { sub, disc, tax, total: Math.max(sub - disc + tax, 0) };
 }
 const invState = (i) => i.status === "Sent" && i.due_date && daysUntil(i.due_date) < 0 ? "Overdue" : i.status;
 const INV_PILL = { Draft: "Draft", Sent: "Submitted", Overdue: "Lost", Paid: "Won", Void: "Dropped" };

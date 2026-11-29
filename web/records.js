@@ -74,7 +74,14 @@ Object.assign(db, {
     return row;
   },
   async create(entity, data) { return must(await sb.from(entity).insert(clean(entity, data)).select().single()); },
-  async update(entity, id, data) { return must(await sb.from(entity).update(clean(entity, data)).eq("id", id).select().single()); },
+  // since = the updated_at the form was opened with; if someone else saved in between, say so instead of overwriting their change
+  async update(entity, id, data, since) {
+    let q = sb.from(entity).update(clean(entity, data)).eq("id", id);
+    if (since) q = q.eq("updated_at", since);
+    const rows = must(await q.select());
+    if (!rows?.length) throw new Error(since ? "Someone else changed this record while you were editing. Close it and open it again to see their change." : "Not saved. You may not have permission to change this record.");
+    return rows[0];
+  },
   async remove(entity, id) { must(await sb.from(entity).delete().eq("id", id)); },
 });
 
@@ -234,6 +241,7 @@ function actionItem(a) {
 }
 function wireCommon(root, onChange) {
   root.addEventListener("click", (e) => {
+    if (e.target.closest("a[data-ext]")) return;   // an outside link inside a clickable row opens itself
     const o = e.target.closest("[data-open]");
     if (o) { e.preventDefault(); const [ent, id] = o.dataset.open.split(":"); openRecord(ent, +id, onChange); return; }
     const p = e.target.closest("[data-preset]");
@@ -356,7 +364,7 @@ function cell(entity, f, r) {
   if (f === "priority") return `<td>${v === "High" ? `<span class="pill s-high">High</span>` : esc(v)}</td>`;
   if (def.type === "date") return `<td class="date">${dueCell(v, !CLOSED.includes(r[ent.status_field]))}</td>`;
   if (def.type === "number") return `<td class="num">${f === "value" || f === "amount" ? money(v) : v ?? ""}</td>`;
-  if (def.type === "url" && v) return `<td><a href="${esc(/^https?:/i.test(v) ? v : "https://" + v)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open</a></td>`;
+  if (def.type === "url" && v) return `<td><a href="${esc(/^https?:/i.test(v) ? v : "https://" + v)}" target="_blank" rel="noopener" data-ext>Open</a></td>`;
   if (def.type === "email" && v) return `<td>${esc(v.split(/[,;\s]+/)[0])}</td>`;
   const first = f === ent.title_field;
   return `<td class="wrap"><span class="clip" ${first ? 'style="font-weight:550"' : ""}>${esc(v || (first ? r.organization || "(untitled)" : ""))}</span></td>`;
@@ -558,7 +566,7 @@ async function openRecord(entity, id, onSaved) {
     const data = Object.fromEntries(new FormData($("#recForm")));
     if (!String(data[ent.title_field] || "").trim() && !(entity === "contacts" && String(data.organization || "").trim())) return toast(`Add a ${fieldLabel(entity, ent.title_field).toLowerCase()} first`);
     e.target.disabled = true;
-    try { id ? await db.update(entity, id, data) : await db.create(entity, data); toast(id ? "Saved" : `${ent.singular} added`); closeDrawer(); onSaved && onSaved(); }
+    try { id ? await db.update(entity, id, data, r.updated_at) : await db.create(entity, data); toast(id ? "Saved" : `${ent.singular} added`); closeDrawer(); onSaved && onSaved(); }
     catch (err) { toast(err.message); e.target.disabled = false; }
   });
   $("#delRec")?.addEventListener("click", async () => {
@@ -722,7 +730,7 @@ async function ReviewDetail(id) {
   $("#main").innerHTML = `
     <div class="page-head"><div><p class="muted" style="margin:0 0 4px"><a href="#/reviews">Reviews</a> / ${esc(cap(r.cadence))}</p>
       <h1 contenteditable="true" id="rvTitle" spellcheck="false">${esc(r.title)}</h1></div>
-      <div class="actions-row no-print"><button class="btn" id="refresh">Refresh snapshot</button><button class="btn" onclick="window.print()">Print</button>
+      <div class="actions-row no-print"><button class="btn" id="refresh">Refresh snapshot</button><button class="btn" data-print>Print</button>
         <button class="btn danger" id="delReview">Delete</button></div></div>
     <div class="review-layout">
       <div>

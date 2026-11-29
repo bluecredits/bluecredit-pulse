@@ -13,6 +13,15 @@ export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 export class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 
+// What a caller sees when something fails: our own HttpError messages as written; anything unexpected is logged
+// in full (Supabase function logs) and the caller gets a short reference instead of internal details.
+export function publicError(e: unknown, where: string): { status: number; message: string } {
+  if (e instanceof HttpError) return { status: e.status, message: e.message };
+  const ref = crypto.randomUUID().slice(0, 8);
+  console.error(`[${where}] ref ${ref}:`, e instanceof Error ? e.stack || e.message : e);
+  return { status: 500, message: `Something went wrong on the server (reference ${ref}). Try again, or send this reference to support@bluecredits.org.` };
+}
+
 export function need(env: Env, ...keys: string[]) {
   const missing = keys.filter((k) => !env[k]);
   if (missing.length) throw new HttpError(503, `Not set up yet: an admin needs to add ${missing.join(", ")} to the function's secrets.`);

@@ -12,7 +12,7 @@ function docHtml(d) {
   const tpl = A.BUILTIN_TEMPLATES.find((t) => t.key === d.template_key) || { kind: "other", signers: (d.signers || []).map((s) => ({ role: s.role, label: s.label })) };
   let html = d.body_html || "";
   if ((d.signers || []).some((s) => s.status === "Signed")) html = html.replace(/<!--sigs-->[\s\S]*?<!--\/sigs-->/, A.signatureBlocks(tpl, A.agreementVars(tpl, d.fields || {}), d.signers));
-  return html;
+  return safeHtml(html);   // cleaned before display: outside signers see it on our address
 }
 function render(d) {
   // the sender's name is in the heading (the header chip that used to hold it was removed on Nov 6, which broke this page)
@@ -53,8 +53,8 @@ function render(d) {
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.title)}</title><link rel="stylesheet" href="${location.origin + location.pathname.replace(/sign\/?(index\.html)?$/, "")}style.css">
       <style>body{background:#fff;margin:0}.agr-doc{box-shadow:none;border:0;max-width:7.5in;margin:0 auto;padding:.6in .5in}@media print{.agr-doc{padding:0}}</style></head><body><div class="agr-doc">${docHtml(d)}
       <div class="agr-cert"><h2>Signature record</h2><table class="agr-table"><tr><th>Document fingerprint</th><td><code>${esc(d.doc_hash || "")}</code></td></tr>
-      ${(d.signers || []).map((s) => `<tr><th>${esc(s.label || s.role)}</th><td>${esc(s.name)} · ${s.status === "Signed" ? "signed " + new Date(s.signed_at).toLocaleString() : esc(s.status)}</td></tr>`).join("")}</table></div></div><script>setTimeout(()=>print(),400)<\/script></body></html>`);
-    w.document.close();
+      ${(d.signers || []).map((s) => `<tr><th>${esc(s.label || s.role)}</th><td>${esc(s.name)} · ${s.status === "Signed" ? "signed " + new Date(s.signed_at).toLocaleString() : esc(s.status)}</td></tr>`).join("")}</table></div></div></body></html>`);
+    w.document.close(); printWin(w);
   });
   if (!open) return;
   const pad = window.PulseSigPad($("#pad")); pad.setTyped(me.name);
